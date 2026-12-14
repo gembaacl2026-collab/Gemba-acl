@@ -56,6 +56,16 @@ button:disabled{opacity:.5;cursor:default}
 .walkbar{background:var(--card2);border-left:6px solid var(--brand)}
 .list{display:grid;gap:10px}
 .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:6px}
+.item.conFoto{grid-template-columns:1fr auto;align-items:start;gap:14px}
+.item .info{display:grid;gap:6px;min-width:0}
+.fotos{display:flex;gap:8px}
+.foto{margin:0;text-align:center}
+.foto img{width:110px;height:88px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block;background:#f3f3f3}
+.foto figcaption{font-size:12px;color:var(--mute,#777);margin-top:3px}
+.foto .fotoLink{width:110px;height:88px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:4px}
+@media (max-width:560px){ .item.conFoto{gap:10px} .fotos{flex-direction:column} .foto img,.foto .fotoLink{width:78px;height:62px} }
+#zoom{width:min(960px,96vw);padding:12px}
+#zoom img{max-width:100%;max-height:78vh;display:block;margin:0 auto;border-radius:8px}
 .item .hd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .item b{font-weight:600}
 .meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mute)}
@@ -209,6 +219,13 @@ dialog::backdrop{background:#0006}
  </section>
 </main>
 
+<dialog id="zoom">
+ <form method="dialog" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+  <b id="zCap"></b><span class="row" style="gap:8px"><a id="zDrive" target="_blank" rel="noopener">Abrir en Drive</a><button class="ghost" type="submit">Cerrar</button></span>
+ </form>
+ <img id="zImg" alt="Foto ampliada" referrerpolicy="no-referrer">
+ <div id="zMsg" class="mute" hidden>No se pudo cargar la foto desde esta red. Usa "Abrir en Drive" o mírala en el celular.</div>
+</dialog>
 <dialog id="dlg">
  <form id="fUpd" method="dialog" class="grid">
   <div style="grid-column:1/-1"><h2>Actualizar acción</h2><div id="uInfo" class="mute"></div></div>
@@ -329,18 +346,33 @@ async function upload(file){
   if(!file) return null;
   return backend.upload(await shrink(file));
 }
-const img = u => { if(typeof u!=="string"||!u) return "";
-  if(/^data:image\//.test(u)) return `<img src="${esc(u)}" alt="Foto">`;
+const img = (u, cap) => { if(typeof u!=="string"||!u) return "";
+  const fig = inner => `<figure class="foto">${inner}${cap?`<figcaption>${esc(cap)}</figcaption>`:""}</figure>`;
+  if(/^data:image\//.test(u)) return fig(`<img src="${esc(u)}" alt="${esc(cap||"Foto")}" class="zoom" title="Clic para ampliar">`);
   const m=/^gd:([\w-]{10,})$/.exec(u);
-  if(m&&consulta) return `<a class="fotoLink" href="https://drive.google.com/file/d/${m[1]}/view" target="_blank" rel="noopener">📷 Ver foto</a>`;
-  if(m) return `<a href="https://drive.google.com/file/d/${m[1]}/view" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${m[1]}&sz=w800" alt="Foto" loading="lazy" referrerpolicy="no-referrer"></a>`;
+  if(m) return fig(`<img src="https://drive.google.com/thumbnail?id=${m[1]}&sz=w400" data-gd="${m[1]}" alt="${esc(cap||"Foto")}" class="zoom" title="Clic para ampliar" loading="lazy" referrerpolicy="no-referrer" onerror="fotoAlterna(this)">`);
   return ""; };
 function hydrate(){}
+// Si drive.google.com no carga la miniatura, prueba lh3.googleusercontent.com; si tampoco, deja el enlace "Ver foto".
+window.fotoAlterna=function(im){ const id=im.dataset.gd; if(!id) return;
+  const big=im.id==="zImg", w=big?"w1600":"w400";
+  if(!im.dataset.alt){ im.dataset.alt="1"; im.src="https://lh3.googleusercontent.com/d/"+id+"="+w; return; }
+  im.onerror=null;
+  if(big){ im.hidden=true; $("#zMsg").hidden=false; return; }
+  const a=document.createElement("a"); a.className="fotoLink"; a.href="https://drive.google.com/file/d/"+id+"/view"; a.target="_blank"; a.rel="noopener"; a.textContent="📷 Ver foto"; im.replaceWith(a); };
+// Ampliar foto al hacer clic
+document.addEventListener("click", e=>{ const im=e.target.closest&&e.target.closest("img.zoom"); if(!im) return;
+  e.preventDefault(); const z=$("#zoom"), zi=$("#zImg"), id=im.dataset.gd;
+  zi.hidden=false; $("#zMsg").hidden=true; zi.onerror=()=>fotoAlterna(zi); delete zi.dataset.alt;
+  if(id){ zi.dataset.gd=id; zi.src="https://drive.google.com/thumbnail?id="+id+"&sz=w1600"; $("#zDrive").href="https://drive.google.com/file/d/"+id+"/view"; $("#zDrive").hidden=false; }
+  else { delete zi.dataset.gd; zi.src=im.src; $("#zDrive").hidden=true; }
+  $("#zCap").textContent=im.alt||""; z.showModal(); });
 
 // ---------- rendering ----------
 function obsCard(o, withBtn){
   const v = vencida(o);
-  return `<div class="item">
+  const fotos = img(o.fotoH,"Hallazgo")+img(o.fotoM,"Mejora");
+  return `<div class="item${fotos?" conFoto":""}"><div class="info">
    <div class="hd"><b>${esc(o.area)} · ${esc(o.equipo)}</b>
     <span class="row" style="gap:6px">${v?'<span class="pill p-venc">Vencida</span>':''}<span class="pill p-${esc((o.estado||"Abierta").split(" ")[0])}">${esc(o.estado||"Abierta")}</span></span></div>
    <div>${esc(o.observacion)}</div>
@@ -348,9 +380,8 @@ function obsCard(o, withBtn){
    <div class="meta">${o.codigo?`<span><b>${esc(o.codigo)}</b></span>`:""}<span>Responsable: ${esc(o.responsable||"—")}</span><span>Compromiso: ${fmt(o.fechaCompromiso)}</span><span>${esc(o.tipo||"")}</span><span>Criticidad ${esc(o.criticidad||"—")}</span><span>Obs. ${fmt(o.fechaObs)}</span></div>
    <div class="bar"><i style="width:${Math.max(0,Math.min(100,+o.avance||0))}%;background:${COL[o.estado]||COL.Abierta}"></i></div>
    ${o.comentario?`<div class="mute">Seguimiento: ${esc(o.comentario)}</div>`:""}
-   ${(o.fotoH||o.fotoM)?`<div class="thumbs">${img(o.fotoH)}${img(o.fotoM)}</div>`:""}
    ${withBtn&&canWrite?`<div><button class="ghost" data-edit="${esc(o.id)}" type="button">Actualizar</button></div>`:""}
-  </div>`;
+  </div>${fotos?`<div class="fotos">${fotos}</div>`:""}</div>`;
 }
 
 function renderRegistrar(){
@@ -464,7 +495,7 @@ function openEdit(id){
   $("#uInfo").textContent = `${o.area} · ${o.equipo}: ${o.observacion}`;
   ["estado","responsable","fechaCompromiso","fechaInicio","fechaCierre","accion","comentario"].forEach(k=>f[k].value=o[k]||"");
   f.estado.value=o.estado||"Abierta"; f.avance.value=+o.avance||0; f.fotoM.value="";
-  $("#uThumbs").innerHTML = img(o.fotoH)+img(o.fotoM); hydrate();
+  $("#uThumbs").innerHTML = img(o.fotoH,"Hallazgo")+img(o.fotoM,"Mejora"); hydrate();
   $("#dlg").showModal();
 }
 $("#fUpd").estado.addEventListener("change", e=>{ const f=$("#fUpd"); if(e.target.value==="Cerrada"){ f.avance.value=100; if(!f.fechaCierre.value) f.fechaCierre.value=today(); } else if(e.target.value==="En proceso" && !f.fechaInicio.value) f.fechaInicio.value=today(); });
@@ -613,9 +644,20 @@ function fallaConexion(e){
    <ol style="margin:6px 0 10px;padding-left:20px"><li>Abrir el link en una <b>ventana de incógnito</b>: en celular, menú ⋮ &gt; <i>Nueva pestaña de incógnito</i>; en PC, Ctrl+Shift+N.</li><li>Usar <b>datos móviles</b> del celular en vez del WiFi de la empresa.</li><li>Abrir el link en <b>Chrome</b> y, si tienes varias cuentas de Google abiertas, cerrar sesión en las demás.</li></ol>
    <div class="row"><button class="pri" type="button" id="bRetry">Reintentar</button><a id="aPing" target="_blank" rel="noopener">Probar conexión directa</a></div>
    <details style="margin-top:8px"><summary class="mute">Detalle técnico (para soporte)</summary><code id="errDet" style="font-size:13px"></code></details>`;
-  $("#errDet").textContent = (navigator.onLine===false?"sin internet | ":"") + String((e&&e.message)||e||"") + " | " + navigator.userAgent;
+  $("#errDet").textContent = "v"+VERSION+(CONFIG.SHEET_ID?" (consulta activable)":" (sin SHEET_ID)")+" | "+(navigator.onLine===false?"sin internet | ":"") + String((e&&e.message)||e||"") + " | " + navigator.userAgent;
   $("#aPing").href = CONFIG.SCRIPT_URL + (CONFIG.SCRIPT_URL.includes("?")?"&":"?") + "action=ping";
   $("#bRetry").onclick=()=>{ status("Conectando…",true); refresh(); };
+}
+const VERSION="2026-12-14e";
+function fallaConsulta(e){
+  const b=$("#status"); b.hidden=false; b.classList.remove("ok","consulta");
+  const u=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(CONFIG.SHEET_ID)}/gviz/tq?tqx=out:json&sheet=Observaciones`;
+  b.innerHTML=`<b>Modo consulta: no se pudo leer la hoja de Google.</b> Revisa que la hoja esté compartida como <i>Cualquier persona con el enlace: Lector</i> y que sea la misma hoja que usa el script.
+   <div class="row" style="margin-top:8px"><button class="pri" type="button" id="bRetry">Reintentar</button><a id="aGv" target="_blank" rel="noopener">Probar lectura de la hoja</a></div>
+   <details style="margin-top:8px"><summary class="mute">Detalle técnico (para soporte)</summary><code id="errDet" style="font-size:13px"></code></details>`;
+  $("#aGv").href=u;
+  $("#errDet").textContent="v"+VERSION+" | consulta: "+String((e&&e.message)||e||"")+" | "+navigator.userAgent;
+  $("#bRetry").onclick=()=>{ status("Cargando datos (modo consulta)…",true); refresh(); };
 }
 const AVISO_CONSULTA="Modo consulta (solo lectura): esta red no permite registrar. Para registrar caminatas usa el celular con datos móviles.";
 async function refresh(){
@@ -623,7 +665,7 @@ async function refresh(){
     if(consulta){ status(AVISO_CONSULTA,true); $("#status").classList.add("consulta"); } else if(backend.remote) status(""); render(); }
   catch(e){ console.error(e);
     if(firstLoad && !consulta && CONFIG.SHEET_ID && !e.servidor){ status("No se pudo conectar para registrar. Abriendo en modo consulta…",true); activarConsulta(); return refresh(); }
-    if(firstLoad) fallaConexion(e); else status("Sin conexión por ahora: los datos pueden no estar actualizados."); }
+    if(firstLoad && consulta) fallaConsulta(e); else if(firstLoad) fallaConexion(e); else status("Sin conexión por ahora: los datos pueden no estar actualizados."); }
 }
 (async()=>{
   backend = CONFIG.SCRIPT_URL ? gsBackend() : localBackend();
