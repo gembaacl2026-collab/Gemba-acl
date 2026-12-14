@@ -516,14 +516,14 @@ function gsBackend(){
   let modo = ls.get("gemba.modo")==="jsonp" ? "jsonp" : "fetch";
   const ok=async r=>{ if(!r.ok) throw new Error("HTTP "+r.status); const j=await r.json(); if(!j.ok) throw new Error(j.error||"Error del servidor"); return j; };
   const espera=ms=>new Promise(r=>setTimeout(r,ms));
-  function conTiempo(url,opt={}){ const c=new AbortController(); const t=setTimeout(()=>c.abort(),opt.method==="POST"?30000:12000);
+  function conTiempo(url,opt={}){ const c=new AbortController(); const t=setTimeout(()=>c.abort(),45000);
     return fetch(url,{...opt,signal:c.signal,redirect:"follow",credentials:"omit"}).then(ok).finally(()=>clearTimeout(t)); }
   function jsonp(params){ return new Promise((res,rej)=>{
     const cb="gembaCb"+Date.now()+Math.floor(Math.random()*1e6), sc=document.createElement("script");
     const fin=()=>{ clearTimeout(t); try{ delete window[cb]; }catch(e){ window[cb]=undefined; } sc.remove(); };
-    const t=setTimeout(()=>{ fin(); rej(new Error("Tiempo de espera agotado")); },25000);
+    const t=setTimeout(()=>{ fin(); rej(new Error("JSONP: tiempo de espera agotado")); },45000);
     window[cb]=d=>{ fin(); (d&&d.ok) ? res(d) : rej(new Error((d&&d.error)||"Error del servidor")); };
-    sc.onerror=()=>{ fin(); rej(new Error("No se pudo cargar el script")); };
+    sc.onerror=()=>{ fin(); rej(new Error("JSONP: no se pudo cargar (¿script sin la versión nueva implementada?)")); };
     sc.src=URL_+(URL_.includes("?")?"&":"?")+new URLSearchParams({...params,callback:cb,t:Date.now()});
     document.head.appendChild(sc); }); }
   async function leer(){
@@ -531,8 +531,8 @@ function gsBackend(){
     const porFetch=async()=>{ const j=await conTiempo(url); modo="fetch"; ls.set("gemba.modo","fetch"); return j; };
     const porJsonp=async()=>{ const j=await jsonp({action:"load"}); modo="jsonp"; ls.set("gemba.modo","jsonp"); return j; };
     const intentos = modo==="jsonp" ? [porJsonp,porFetch,porJsonp] : [porFetch,porJsonp,porFetch];
-    let ult; for(const f of intentos){ try{ return await f(); }catch(e){ ult=e; console.warn("carga",e); await espera(800); } }
-    throw ult;
+    const errores=[]; for(const f of intentos){ try{ return await f(); }catch(e){ errores.push((f===porFetch?"fetch: ":"")+(e.name==="AbortError"?"tiempo de espera agotado":e.message||String(e))); console.warn("carga",e); await espera(800); } }
+    const err=new Error(errores.join(" | ")); err.detalle=errores; throw err;
   }
   async function post(b){
     const body=JSON.stringify(b);
@@ -569,18 +569,21 @@ function localBackend(){
   };
 }
 let firstLoad=true;
-function fallaConexion(){
+function fallaConexion(e){
   const b=$("#status"); b.hidden=false; b.classList.remove("ok");
   b.innerHTML=`<b>No se pudo conectar con la base de datos.</b> Suele pasar por la red o el navegador de la empresa. Prueba:
    <ol style="margin:6px 0 10px;padding-left:20px"><li>Abrir el link en una <b>ventana de incógnito</b>: en celular, menú ⋮ &gt; <i>Nueva pestaña de incógnito</i>; en PC, Ctrl+Shift+N.</li><li>Usar <b>datos móviles</b> del celular en vez del WiFi de la empresa.</li><li>Abrir el link en <b>Chrome</b> y, si tienes varias cuentas de Google abiertas, cerrar sesión en las demás.</li></ol>
-   <button class="pri" type="button" id="bRetry">Reintentar</button>`;
+   <div class="row"><button class="pri" type="button" id="bRetry">Reintentar</button><a id="aPing" target="_blank" rel="noopener">Probar conexión directa</a></div>
+   <details style="margin-top:8px"><summary class="mute">Detalle técnico (para soporte)</summary><code id="errDet" style="font-size:13px"></code></details>`;
+  $("#errDet").textContent = (navigator.onLine===false?"sin internet | ":"") + String((e&&e.message)||e||"") + " | " + navigator.userAgent;
+  $("#aPing").href = CONFIG.SCRIPT_URL + (CONFIG.SCRIPT_URL.includes("?")?"&":"?") + "action=ping";
   $("#bRetry").onclick=()=>{ status("Conectando…",true); refresh(); };
 }
 async function refresh(){
   try{ const d=await backend.load(); OBS=d.obs; WALKS=d.walks; loaded=true; firstLoad=false;
     if(backend.remote) status(""); render(); }
   catch(e){ console.error(e);
-    if(firstLoad) fallaConexion(); else status("Sin conexión por ahora: los datos pueden no estar actualizados."); }
+    if(firstLoad) fallaConexion(e); else status("Sin conexión por ahora: los datos pueden no estar actualizados."); }
 }
 (async()=>{
   backend = CONFIG.SCRIPT_URL ? gsBackend() : localBackend();
@@ -588,7 +591,7 @@ async function refresh(){
     set:d=>backend.set(t,id,d).then(refresh), update:d=>backend.update(t,id,d).then(refresh), delete:()=>backend.del(t,id).then(refresh) }; } };
   render();
   if(backend.local){ status("Modo demo: los datos se guardan solo en este navegador. Pega la URL de Google Apps Script en CONFIG para compartirlos entre todos.", true); refresh(); return; }
-  status("Cargando datos…", true); await refresh();
+  status("Conectando con la base de datos… la primera vez puede tardar unos segundos.", true); await refresh();
   setInterval(()=>{ if(!document.hidden && !$("#dlg").open) refresh(); }, 30000);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) refresh(); });
 })();
