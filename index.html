@@ -131,7 +131,7 @@ dialog::backdrop{background:#0006}
     <h2>Iniciar una caminata</h2>
     <form id="fWalk" class="grid">
      <label>Fecha de recorrido<input type="date" name="fecha" required></label>
-     <label>Área recorrida<input name="area" list="dlAreas" required placeholder="Ej. HOTFILL2"></label>
+     <label>Área recorrida<select class="selArea" required></select><input name="area" class="areaOtro" hidden autocomplete="off" placeholder="Escribe el área"></label>
      <label>Área a la que pertenezco<input name="areaPertenece" list="dlDeptos" required placeholder="Ej. Mantenimiento"></label>
      <label>Nombre y apellido<input name="nombre" required autocomplete="off" placeholder="Escribe tu nombre completo"></label>
      <div class="row full" style="grid-column:1/-1"><button class="pri" type="submit">Iniciar caminata</button></div>
@@ -159,7 +159,7 @@ dialog::backdrop{background:#0006}
    <div class="card mt">
     <h2 id="obsTitle">Nueva observación</h2>
     <form id="fObs" class="grid">
-     <label>Área / proceso<input name="area" list="dlAreas" required></label>
+     <label>Área / proceso<select class="selArea" required></select><input name="area" class="areaOtro" hidden autocomplete="off" placeholder="Escribe el área"></label>
      <label>Equipo o máquina<input name="equipo" required placeholder="Ej. Llenadora"></label>
      <label>Tipo de hallazgo<select name="tipo" id="selTipo"></select></label>
      <label>Criticidad<select name="criticidad"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label>
@@ -269,7 +269,7 @@ const AREAS_BASE = ["Jarabes","Llenado","Envasado PET","Envasado vidrio","Tratam
 const PLANTAS = {
   "Zárate": {
     codigo: "ZAR",   // prefijo del código de caminata
-    areas: ["BIDONES","BID 7LT","BIB","HOTFILL2","TSQ-1000","ET-A3","TBA-22"],
+    areas: ["BIDONES","BID 7LT","BIB","HOTFILL2","TSQ-1000","ET-A3","TBA-22","SUMINISTROS","EFLUENTES","ALMACENES"],
     personas: ["Judit Silva","Carolina Pulache","Miguel Morales","Lucas Yanac","Hebert Yupanqui","Raul Sarmiento","Arturo Padilla","Miguel Alvarado","Demetrio Quispe","Giancarlo Paredes","Cesar Soto","Paola Terzi","Omar Rivera","Francys Velasquez","Rodrigo Cairo","Sandro Bazan","Pablo Manrique"]
   },
   // Plantas nuevas: áreas genéricas sugeridas (se puede escribir cualquier otra). Reemplázalas por las reales cuando las tengas.
@@ -320,7 +320,23 @@ const obsP = () => planta==="__todas" ? OBS.slice() : OBS.filter(o=>o.planta===p
 const walksP = () => planta==="__todas" ? WALKS.slice() : WALKS.filter(w=>w.planta===planta);
 const vencida = o => o.estado!=="Cerrada" && o.fechaCompromiso && o.fechaCompromiso < today();
 
+// Área: lista fija de la planta + "Otro (escribir)". El valor real va en el input name="area".
+const OTRO="__otro";
+function syncAreas(){
+  const lista=[...new Set(cfg().areas||[])];
+  document.querySelectorAll("select.selArea").forEach(sel=>{
+    const inp=sel.nextElementSibling, v=inp.value.trim();
+    sel.innerHTML=`<option value="">Selecciona…</option>`+lista.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join("")+`<option value="${OTRO}">Otro (escribir)</option>`;
+    if(v && lista.includes(v)) sel.dataset.otro="";
+    const otro = sel.dataset.otro==="1" || (v && !lista.includes(v));
+    sel.value = otro ? OTRO : v;
+    inp.hidden=!otro; inp.required=otro;
+    if(!sel.dataset.on){ sel.dataset.on="1";
+      sel.addEventListener("change",()=>{ const o=sel.value===OTRO; sel.dataset.otro=o?"1":""; inp.hidden=!o; inp.required=o; inp.value=o?"":sel.value; if(o) inp.focus(); }); }
+  });
+}
 function fillLists(){
+  syncAreas();
   const areas = new Set(cfg().areas), pers = new Set(cfg().personas);
   obsP().forEach(o=>{ o.area&&areas.add(o.area); o.responsable&&pers.add(o.responsable); });
   walksP().forEach(w=>{ w.area&&areas.add(w.area); });
@@ -394,7 +410,7 @@ function renderRegistrar(){
   if (on && w){
     $("#wTitle").textContent = (w.codigo?w.codigo+" · ":"")+w.area;
     $("#wMeta").innerHTML = `<span>${fmt(w.fecha)}</span><span>${esc(w.nombre||w.lider||"")}</span>${w.areaPertenece?`<span>Área: ${esc(w.areaPertenece)}</span>`:""}`;
-    const f=$("#fObs"); if(!f.area.value) f.area.value = w.area;
+    const f=$("#fObs"); if(!f.area.value && f.querySelector(".selArea").dataset.otro!=="1") f.area.value = w.area;
     const list = OBS.filter(o=>o.walkId===walkId).sort((a,b)=>(b.creado||"").localeCompare(a.creado||""));
     $("#obsCount").textContent = list.length ? (list.length>1?`${list.length} observaciones registradas`:"1 observación registrada") : "";
     $("#obsTitle").textContent = `Observación ${list.length+1}`;
@@ -448,7 +464,7 @@ function render(){
   document.querySelector('nav a[data-v="registrar"]').hidden = consulta;
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.v===v));
   ["registrar","seguimiento","resumen"].forEach(k=>$("#v-"+k).hidden = k!==v);
-  if(v==="registrar") renderRegistrar(); else if(v==="seguimiento") renderSeg(); else renderResumen();
+  if(v==="registrar"){ renderRegistrar(); syncAreas(); } else if(v==="seguimiento") renderSeg(); else renderResumen();
   hydrate();
 }
 
@@ -467,7 +483,7 @@ $("#fWalk").addEventListener("submit", e=>{ e.preventDefault(); if(!needDb()) re
     const codigo=nuevoCodigo(f.fecha.value);
     await db.doc("walks/"+id).set({codigo, planta, fecha:f.fecha.value, area:f.area.value.trim(), areaPertenece:f.areaPertenece.value.trim(), nombre:f.nombre.value.trim(), estado:"En curso", creado:new Date().toISOString()});
     ls.set("gemba.me", f.nombre.value.trim()); ls.set("gemba.myArea", f.areaPertenece.value.trim());
-    walkId=id; ls.set("gemba.walk",id); $("#fObs").reset();
+    walkId=id; ls.set("gemba.walk",id); $("#fObs").reset(); document.querySelectorAll("select.selArea").forEach(x=>x.dataset.otro="");
     f.area.value=""; toast("Caminata iniciada: "+codigo); render(); }, f.querySelector("button")); });
 
 $("#fObs").addEventListener("submit", e=>{ e.preventDefault(); if(!needDb()) return; const f=e.target, w=WALKS.find(x=>x.id===walkId); if(!w) return;
@@ -478,7 +494,7 @@ $("#fObs").addEventListener("submit", e=>{ e.preventDefault(); if(!needDb()) ret
     await db.doc("obs/"+id).set({codigo:codW(w)+"-"+String(n).padStart(2,"0"), codigoCaminata:codW(w), walkId, planta, area:f.area.value.trim(), equipo:f.equipo.value.trim(), tipo:f.tipo.value, criticidad:f.criticidad.value,
       observacion:f.observacion.value.trim(), accion:f.accion.value.trim(), responsable:f.responsable.value.trim(), fechaCompromiso:f.fechaCompromiso.value,
       reportadoPor:w.nombre||w.lider||"", areaPertenece:w.areaPertenece||"", fechaObs:w.fecha, fechaInicio:"", fechaCierre:"", estado:"Abierta", avance:0, comentario:"", fotoH:fotoH||"", fotoM:"", creado:new Date().toISOString()});
-    const keep={area:f.area.value, tipo:f.tipo.value}; f.reset(); f.area.value=keep.area; f.tipo.value=keep.tipo;
+    const keep={area:f.area.value, tipo:f.tipo.value}; f.reset(); f.area.value=keep.area; f.tipo.value=keep.tipo; syncAreas();
     toast("Observación guardada"); f.equipo.focus(); render();
   }, $("#bSaveObs")).finally(()=>$("#bSaveObs").textContent="Guardar y agregar otra"); });
 
@@ -486,7 +502,7 @@ $("#bFinish").onclick = ()=>{ if(!needDb()) return; guard(async()=>{ await db.do
 $("#bLeave").onclick = ()=>{ walkId=null; ls.set("gemba.walk",null); render(); };
 
 document.addEventListener("click", e=>{
-  const r=e.target.closest("[data-resume]"); if(r){ walkId=r.dataset.resume; ls.set("gemba.walk",walkId); $("#fObs").area.value=""; render(); return; }
+  const r=e.target.closest("[data-resume]"); if(r){ walkId=r.dataset.resume; ls.set("gemba.walk",walkId); $("#fObs").area.value=""; $("#fObs .selArea").dataset.otro=""; render(); return; }
   const b=e.target.closest("[data-edit]"); if(b) openEdit(b.dataset.edit);
 });
 
@@ -648,7 +664,7 @@ function fallaConexion(e){
   $("#aPing").href = CONFIG.SCRIPT_URL + (CONFIG.SCRIPT_URL.includes("?")?"&":"?") + "action=ping";
   $("#bRetry").onclick=()=>{ status("Conectando…",true); refresh(); };
 }
-const VERSION="2026-12-14f";
+const VERSION="2026-12-14g";
 function fallaConsulta(e){
   const b=$("#status"); b.hidden=false; b.classList.remove("ok","consulta");
   const u=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(CONFIG.SHEET_ID)}/gviz/tq?tqx=out:json&sheet=Observaciones`;
