@@ -131,7 +131,7 @@ dialog::backdrop{background:#0006}
     <h2>Iniciar una caminata</h2>
     <form id="fWalk" class="grid">
      <label>Fecha de recorrido<input type="date" name="fecha" required></label>
-     <label>Área recorrida<input name="area" list="dlAreas" required placeholder="Ej. SIPA"></label>
+     <label>Área recorrida<input name="area" list="dlAreas" required placeholder="Ej. HOTFILL2"></label>
      <label>Área a la que pertenezco<input name="areaPertenece" list="dlDeptos" required placeholder="Ej. Mantenimiento"></label>
      <label>Nombre y apellido<input name="nombre" required autocomplete="off" placeholder="Escribe tu nombre completo"></label>
      <div class="row full" style="grid-column:1/-1"><button class="pri" type="submit">Iniciar caminata</button></div>
@@ -269,7 +269,7 @@ const AREAS_BASE = ["Jarabes","Llenado","Envasado PET","Envasado vidrio","Tratam
 const PLANTAS = {
   "Zárate": {
     codigo: "ZAR",   // prefijo del código de caminata
-    areas: ["Tetra Pak / Nectarizado","Aguas / Ósmosis","SIPA","Hotfill 1","Suministros y Efluentes","PTAR","Mantenimiento","Almacén"],
+    areas: ["BIDONES","BID 7LT","BIB","HOTFILL2","TSQ-1000","ET-A3","TBA-22"],
     personas: ["Judit Silva","Carolina Pulache","Miguel Morales","Lucas Yanac","Hebert Yupanqui","Raul Sarmiento","Arturo Padilla","Miguel Alvarado","Demetrio Quispe","Giancarlo Paredes","Cesar Soto","Paola Terzi","Omar Rivera","Francys Velasquez","Rodrigo Cairo","Sandro Bazan","Pablo Manrique"]
   },
   // Plantas nuevas: áreas genéricas sugeridas (se puede escribir cualquier otra). Reemplázalas por las reales cuando las tengas.
@@ -324,7 +324,7 @@ function fillLists(){
   const areas = new Set(cfg().areas), pers = new Set(cfg().personas);
   obsP().forEach(o=>{ o.area&&areas.add(o.area); o.responsable&&pers.add(o.responsable); });
   walksP().forEach(w=>{ w.area&&areas.add(w.area); });
-  $("#dlAreas").innerHTML = [...areas].sort().map(a=>`<option value="${esc(a)}">`).join("");
+  $("#dlAreas").innerHTML = [...areas].map(a=>`<option value="${esc(a)}">`).join("");
   $("#dlPersonas").innerHTML = [...pers].sort().map(a=>`<option value="${esc(a)}">`).join("");
   const keepA=$("#fArea").value, keepR=$("#fResp").value;
   $("#fArea").innerHTML = `<option value="">Todas</option>` + [...new Set(obsP().map(o=>o.area).filter(Boolean))].sort().map(a=>`<option>${esc(a)}</option>`).join("");
@@ -648,7 +648,7 @@ function fallaConexion(e){
   $("#aPing").href = CONFIG.SCRIPT_URL + (CONFIG.SCRIPT_URL.includes("?")?"&":"?") + "action=ping";
   $("#bRetry").onclick=()=>{ status("Conectando…",true); refresh(); };
 }
-const VERSION="2026-12-14e";
+const VERSION="2026-12-14f";
 function fallaConsulta(e){
   const b=$("#status"); b.hidden=false; b.classList.remove("ok","consulta");
   const u=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(CONFIG.SHEET_ID)}/gviz/tq?tqx=out:json&sheet=Observaciones`;
