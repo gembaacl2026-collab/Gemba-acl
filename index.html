@@ -110,8 +110,6 @@ dialog::backdrop{background:#0006}
 
 <main class="wrap">
  <div id="status" class="banner" hidden></div>
-  <button class="sec" id="bSetup" type="button">Crear listas</button>
- </div>
 
  <!-- REGISTRAR -->
  <section id="v-registrar">
@@ -515,11 +513,39 @@ const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 
 function gsBackend(){
   const URL_=CONFIG.SCRIPT_URL;
+  let modo = ls.get("gemba.modo")==="jsonp" ? "jsonp" : "fetch";
   const ok=async r=>{ if(!r.ok) throw new Error("HTTP "+r.status); const j=await r.json(); if(!j.ok) throw new Error(j.error||"Error del servidor"); return j; };
-  const post=b=>fetch(URL_,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(b)}).then(ok);
+  const espera=ms=>new Promise(r=>setTimeout(r,ms));
+  function conTiempo(url,opt={}){ const c=new AbortController(); const t=setTimeout(()=>c.abort(),opt.method==="POST"?30000:12000);
+    return fetch(url,{...opt,signal:c.signal,redirect:"follow",credentials:"omit"}).then(ok).finally(()=>clearTimeout(t)); }
+  function jsonp(params){ return new Promise((res,rej)=>{
+    const cb="gembaCb"+Date.now()+Math.floor(Math.random()*1e6), sc=document.createElement("script");
+    const fin=()=>{ clearTimeout(t); try{ delete window[cb]; }catch(e){ window[cb]=undefined; } sc.remove(); };
+    const t=setTimeout(()=>{ fin(); rej(new Error("Tiempo de espera agotado")); },25000);
+    window[cb]=d=>{ fin(); (d&&d.ok) ? res(d) : rej(new Error((d&&d.error)||"Error del servidor")); };
+    sc.onerror=()=>{ fin(); rej(new Error("No se pudo cargar el script")); };
+    sc.src=URL_+(URL_.includes("?")?"&":"?")+new URLSearchParams({...params,callback:cb,t:Date.now()});
+    document.head.appendChild(sc); }); }
+  async function leer(){
+    const url=URL_+(URL_.includes("?")?"&":"?")+"action=load&t="+Date.now();
+    const porFetch=async()=>{ const j=await conTiempo(url); modo="fetch"; ls.set("gemba.modo","fetch"); return j; };
+    const porJsonp=async()=>{ const j=await jsonp({action:"load"}); modo="jsonp"; ls.set("gemba.modo","jsonp"); return j; };
+    const intentos = modo==="jsonp" ? [porJsonp,porFetch,porJsonp] : [porFetch,porJsonp,porFetch];
+    let ult; for(const f of intentos){ try{ return await f(); }catch(e){ ult=e; console.warn("carga",e); await espera(800); } }
+    throw ult;
+  }
+  async function post(b){
+    const body=JSON.stringify(b);
+    if(modo==="fetch"){
+      for(let i=0;i<2;i++){ try{ return await conTiempo(URL_,{method:"POST",body}); }catch(e){ console.warn("fetch post",e); if(/Error del servidor|no válida|no encontrado|Falta/.test(e.message)) throw e; if(i===0) await espera(1500); } }
+    }
+    if(b.action==="upload") throw new Error("la foto no se pudo subir desde esta red");
+    if(body.length>6000) throw new Error("texto demasiado largo para esta red");
+    const j=await jsonp({p:body}); modo="jsonp"; ls.set("gemba.modo","jsonp"); return j;
+  }
   return {
     remote:true,
-    async load(){ const j=await fetch(URL_+(URL_.includes("?")?"&":"?")+"action=load&t="+Date.now()).then(ok); return {obs:j.obs||[], walks:j.walks||[]}; },
+    async load(){ const j=await leer(); return {obs:j.obs||[], walks:j.walks||[]}; },
     set:(t,id,data)=>post({action:"set",table:t,id,data}),
     update:(t,id,data)=>post({action:"update",table:t,id,data}),
     del:(t,id)=>post({action:"del",table:t,id}),
@@ -543,11 +569,18 @@ function localBackend(){
   };
 }
 let firstLoad=true;
+function fallaConexion(){
+  const b=$("#status"); b.hidden=false; b.classList.remove("ok");
+  b.innerHTML=`<b>No se pudo conectar con la base de datos.</b> Suele pasar por la red o el navegador de la empresa. Prueba:
+   <ol style="margin:6px 0 10px;padding-left:20px"><li>Abrir el link en una <b>ventana de incógnito</b>: en celular, menú ⋮ &gt; <i>Nueva pestaña de incógnito</i>; en PC, Ctrl+Shift+N.</li><li>Usar <b>datos móviles</b> del celular en vez del WiFi de la empresa.</li><li>Abrir el link en <b>Chrome</b> y, si tienes varias cuentas de Google abiertas, cerrar sesión en las demás.</li></ol>
+   <button class="pri" type="button" id="bRetry">Reintentar</button>`;
+  $("#bRetry").onclick=()=>{ status("Conectando…",true); refresh(); };
+}
 async function refresh(){
   try{ const d=await backend.load(); OBS=d.obs; WALKS=d.walks; loaded=true; firstLoad=false;
     if(backend.remote) status(""); render(); }
   catch(e){ console.error(e);
-    status(firstLoad ? "No se pudo conectar con la base de datos (Google Sheets). Revisa tu conexión o la URL del script." : "Sin conexión por ahora: los datos pueden no estar actualizados."); }
+    if(firstLoad) fallaConexion(); else status("Sin conexión por ahora: los datos pueden no estar actualizados."); }
 }
 (async()=>{
   backend = CONFIG.SCRIPT_URL ? gsBackend() : localBackend();
