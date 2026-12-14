@@ -80,6 +80,8 @@ button:disabled{opacity:.5;cursor:default}
 .cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
 .brow{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;padding:6px 0;font-size:15px}
 .brow .bar{height:16px}
+.crit{display:inline-flex;align-items:center;gap:6px}
+.crit i{width:12px;height:12px;border-radius:50%;display:inline-block;box-shadow:0 0 0 2px #fff,0 0 0 3px #0002;flex:none}
 .brow .pc{text-align:end;font-weight:600}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:var(--c)}
@@ -162,7 +164,7 @@ dialog::backdrop{background:#0006}
      <label>Área / proceso<select class="selArea" required></select><input name="area" class="areaOtro" hidden autocomplete="off" placeholder="Escribe el área"></label>
      <label>Equipo o máquina<input name="equipo" required placeholder="Ej. Llenadora"></label>
      <label>Tipo de hallazgo<select name="tipo" id="selTipo"></select></label>
-     <label>Criticidad<select name="criticidad"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label>
+     <label>Criticidad<select name="criticidad" id="selCrit"><option value="Alta">🔴 Alta</option><option value="Media" selected>🟡 Media</option><option value="Baja">🟢 Baja</option></select></label>
      <label class="full">Descripción del hallazgo<textarea name="observacion" required placeholder="Qué se encontró, riesgo y posible consecuencia"></textarea></label>
      <label class="full">Foto del hallazgo<input type="file" name="foto" accept="image/*" capture="environment"></label>
      <label class="full">Acción correctiva a realizar<textarea name="accion" required></textarea></label>
@@ -208,6 +210,7 @@ dialog::backdrop{background:#0006}
    <div class="card" hidden><h2>Por planta</h2><div id="byPlanta"></div></div>
    <div class="card"><h2>Por área</h2><div id="byArea"></div></div>
    <div class="card"><h2>Por responsable</h2><div id="byResp"></div></div>
+   <div class="card"><h2>Por criticidad</h2><div id="byCrit"></div></div>
    <div class="card"><h2>Por tipo de hallazgo</h2><div id="byTipo"></div></div>
    <div class="card"><h2>Por área a la que pertenece</h2><div id="byDepto"></div></div>
    <div class="card"><h2>Acciones vencidas</h2><div id="vencidas"></div></div>
@@ -316,6 +319,20 @@ function nuevoCodigo(fecha){
 }
 const codW = w => (w && w.codigo) || "";
 const cfg = () => PLANTAS[planta] || {areas:[],personas:[]};
+// ---- Áreas normalizadas (Tba22 → TBA-22; lo que no está en la lista va a "Otro") ----
+const llave = t => String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+const listaAreas = pl => (PLANTAS[pl]&&PLANTAS[pl].areas) || [];
+const areasVista = () => planta==="__todas" ? [...new Set(Object.values(PLANTAS).flatMap(p=>p.areas||[]))] : [...new Set(cfg().areas||[])];
+function areaStd(area, pl){ const k=llave(area); if(!k) return "";
+  const l=listaAreas(pl||planta); let m=l.find(a=>llave(a)===k);
+  if(!m && k.length>=5){ const c=l.filter(a=>{ const la=llave(a); return la.startsWith(k)||k.startsWith(la)&&la.length>=5; }); if(c.length===1) m=c[0]; }
+  return m||""; }
+const areaNom = (area, pl) => areaStd(area,pl) || String(area||"");          // para mostrar
+const areaGrupo = o => o.area ? (areaStd(o.area,o.planta) || "Otro") : "Sin dato"; // para filtros y gráficos
+// ---- Criticidad con semáforo ----
+const CRIT = {Alta:"#C72B40", Media:"#f2a900", Baja:"#1f9d55"};
+const CRIT_EMO = {Alta:"🔴", Media:"🟡", Baja:"🟢"};
+const critTag = c => c ? `<span class="crit"><i style="background:${CRIT[c]||"#999"}"></i>Criticidad ${esc(c)}</span>` : `<span>Criticidad —</span>`;
 const obsP = () => planta==="__todas" ? OBS.slice() : OBS.filter(o=>o.planta===planta);
 const walksP = () => planta==="__todas" ? WALKS.slice() : WALKS.filter(w=>w.planta===planta);
 const vencida = o => o.estado!=="Cerrada" && o.fechaCompromiso && o.fechaCompromiso < today();
@@ -343,7 +360,7 @@ function fillLists(){
   $("#dlAreas").innerHTML = [...areas].map(a=>`<option value="${esc(a)}">`).join("");
   $("#dlPersonas").innerHTML = [...pers].sort().map(a=>`<option value="${esc(a)}">`).join("");
   const keepA=$("#fArea").value, keepR=$("#fResp").value;
-  $("#fArea").innerHTML = `<option value="">Todas</option>` + [...new Set(obsP().map(o=>o.area).filter(Boolean))].sort().map(a=>`<option>${esc(a)}</option>`).join("");
+  $("#fArea").innerHTML = `<option value="">Todas</option>` + areasVista().map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join("") + `<option value="Otro">Otro</option>`;
   $("#fResp").innerHTML = `<option value="">Todos</option>` + [...new Set(obsP().map(o=>o.responsable).filter(Boolean))].sort().map(a=>`<option>${esc(a)}</option>`).join("");
   $("#fArea").value=keepA; $("#fResp").value=keepR;
 }
@@ -389,11 +406,11 @@ function obsCard(o, withBtn){
   const v = vencida(o);
   const fotos = img(o.fotoH,"Hallazgo")+img(o.fotoM,"Mejora");
   return `<div class="item${fotos?" conFoto":""}"><div class="info">
-   <div class="hd"><b>${esc(o.area)} · ${esc(o.equipo)}</b>
+   <div class="hd"><b>${esc(areaNom(o.area,o.planta))} · ${esc(o.equipo)}</b>
     <span class="row" style="gap:6px">${v?'<span class="pill p-venc">Vencida</span>':''}<span class="pill p-${esc((o.estado||"Abierta").split(" ")[0])}">${esc(o.estado||"Abierta")}</span></span></div>
    <div>${esc(o.observacion)}</div>
    <div><span class="mute">Acción:</span> ${esc(o.accion)}</div>
-   <div class="meta">${o.codigo?`<span><b>${esc(o.codigo)}</b></span>`:""}<span>Responsable: ${esc(o.responsable||"—")}</span><span>Compromiso: ${fmt(o.fechaCompromiso)}</span><span>${esc(o.tipo||"")}</span><span>Criticidad ${esc(o.criticidad||"—")}</span><span>Obs. ${fmt(o.fechaObs)}</span></div>
+   <div class="meta">${o.codigo?`<span><b>${esc(o.codigo)}</b></span>`:""}<span>Responsable: ${esc(o.responsable||"—")}</span><span>Compromiso: ${fmt(o.fechaCompromiso)}</span><span>${esc(o.tipo||"")}</span>${critTag(o.criticidad)}<span>Obs. ${fmt(o.fechaObs)}</span></div>
    <div class="bar"><i style="width:${Math.max(0,Math.min(100,+o.avance||0))}%;background:${COL[o.estado]||COL.Abierta}"></i></div>
    ${o.comentario?`<div class="mute">Seguimiento: ${esc(o.comentario)}</div>`:""}
    ${withBtn&&canWrite?`<div><button class="ghost" data-edit="${esc(o.id)}" type="button">Actualizar</button></div>`:""}
@@ -422,7 +439,7 @@ function renderRegistrar(){
 
 function filtered(){
   const q=$("#q").value.trim().toLowerCase(), a=$("#fArea").value, r=$("#fResp").value, e=$("#fEst").value;
-  return obsP().filter(o=>(!a||o.area===a)&&(!r||o.responsable===r)&&(!e||(e==="venc"?vencida(o):o.estado===e))
+  return obsP().filter(o=>(!a||areaGrupo(o)===a)&&(!r||o.responsable===r)&&(!e||(e==="venc"?vencida(o):o.estado===e))
     &&(!q||[o.codigo,o.area,o.equipo,o.observacion,o.accion,o.responsable].join(" ").toLowerCase().includes(q)))
     .sort((x,y)=>(ESTADOS.indexOf(x.estado)-ESTADOS.indexOf(y.estado))||(x.fechaCompromiso||"9").localeCompare(y.fechaCompromiso||"9"));
 }
@@ -432,14 +449,14 @@ function renderSeg(){
   $("#segList").innerHTML = l.length ? l.map(o=>obsCard(o,true)).join("") : `<div class="empty">No hay acciones con estos filtros.</div>`;
 }
 
-function groupBars(key, el){
-  const g={};
-  obsP().forEach(o=>{ const k=o[key]||"Sin dato"; (g[k]=g[k]||{"Abierta":0,"En proceso":0,"Cerrada":0,t:0}); g[k][o.estado||"Abierta"]++; g[k].t++; });
-  const rows=Object.entries(g).sort((a,b)=>b[1].t-a[1].t);
+function groupBars(key, el, orden, etiqueta){
+  const g={}; (orden||[]).forEach(k=>g[k]={"Abierta":0,"En proceso":0,"Cerrada":0,t:0});
+  obsP().forEach(o=>{ const k=(typeof key==="function"?key(o):o[key])||"Sin dato"; (g[k]=g[k]||{"Abierta":0,"En proceso":0,"Cerrada":0,t:0}); g[k][o.estado||"Abierta"]++; g[k].t++; });
+  const rows=Object.entries(g).sort(orden?((a,b)=>{ const ia=orden.indexOf(a[0]), ib=orden.indexOf(b[0]); return (ia<0?999:ia)-(ib<0?999:ib); }):((a,b)=>b[1].t-a[1].t));
   const max=Math.max(1,...rows.map(r=>r[1].t));
-  el.innerHTML = rows.length ? rows.map(([k,v])=>`<div class="brow"><span title="${esc(k)}">${esc(k)} <span class="mute">(${v.t})</span></span>
+  el.innerHTML = rows.length&&rows.some(r=>r[1].t) ? rows.map(([k,v])=>`<div class="brow"><span title="${esc(k)}">${etiqueta?etiqueta(k):esc(k)} <span class="mute">(${v.t})</span></span>
     <div class="bar" style="width:${v.t/max*100}%">${ESTADOS.slice().reverse().map(s=>v[s]?`<i style="width:${v[s]/v.t*100}%;background:${COL[s]}" title="${s}: ${v[s]}"></i>`:"").join("")}</div>
-    <span class="pc">${Math.round(v.Cerrada/v.t*100)}%</span></div>`).join("") + `<div class="mute mt">% = acciones cerradas</div>` : `<div class="empty">Sin datos.</div>`;
+    <span class="pc">${v.t?Math.round(v.Cerrada/v.t*100)+"%":"—"}</span></div>`).join("") + `<div class="mute mt">% = acciones cerradas</div>` : `<div class="empty">Sin datos.</div>`;
 }
 function renderResumen(){
   $("#resTitle").textContent = planta==="__todas" ? "Resumen nacional: todas las plantas" : "Resumen de la planta "+planta;
@@ -448,12 +465,13 @@ function renderResumen(){
   const av = n ? Math.round(o.reduce((s,x)=>s+(+x.avance||0),0)/n) : 0;
   $("#kpis").innerHTML = [[walksP().length,"Caminatas"],[n,"Observaciones"],[ab,"Acciones abiertas"],[p,"En proceso"],[c,"Cerradas"],[v,"Vencidas"],[(n?Math.round(c/n*100):0)+"%","Cumplimiento (cerradas)"],[av+"%","Avance promedio"]]
     .map(([x,l])=>`<div class="kpi"><div class="n">${esc(x)}</div><div class="l">${l}</div></div>`).join("");
-  groupBars("area",$("#byArea")); groupBars("responsable",$("#byResp")); groupBars("tipo",$("#byTipo")); groupBars("areaPertenece",$("#byDepto"));
+  groupBars(areaGrupo,$("#byArea"),[...areasVista(),"Otro"]);
+  groupBars("criticidad",$("#byCrit"),["Alta","Media","Baja"],k=>`<span class="crit"><i style="background:${CRIT[k]||"#999"}"></i>${esc(k)}</span>`); groupBars("responsable",$("#byResp")); groupBars("tipo",$("#byTipo")); groupBars("areaPertenece",$("#byDepto"));
   const vs=o.filter(vencida).sort((a,b)=>a.fechaCompromiso.localeCompare(b.fechaCompromiso));
-  $("#vencidas").innerHTML = vs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Compromiso</th><th>Responsable</th><th>Acción</th></tr></thead><tbody>${vs.map(x=>`<tr><td>${fmt(x.fechaCompromiso)}</td><td>${esc(x.responsable)}</td><td>${esc(x.area)}: ${esc(x.accion)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay acciones vencidas.</div>`;
+  $("#vencidas").innerHTML = vs.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Compromiso</th><th>Responsable</th><th>Acción</th></tr></thead><tbody>${vs.map(x=>`<tr><td>${fmt(x.fechaCompromiso)}</td><td>${esc(x.responsable)}</td><td>${esc(areaNom(x.area,x.planta))}: ${esc(x.accion)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay acciones vencidas.</div>`;
   const ws=walksP().sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""));
   $("#byWalk").innerHTML = ws.length ? ws.map(w=>{ const l=OBS.filter(x=>x.walkId===w.id), cc=l.filter(x=>x.estado==="Cerrada").length, pct=l.length?Math.round(l.reduce((s,x)=>s+(+x.avance||0),0)/l.length):0;
-    return `<tr><td>${esc(w.codigo||"—")}</td><td>${esc(w.planta||"")}</td><td>${fmt(w.fecha)}</td><td>${esc(w.area)}${w.estado!=="Finalizada"?' <span class="pill p-En">En curso</span>':''}</td><td>${esc(w.nombre||w.lider||"")}</td><td>${esc(w.areaPertenece||"")}</td><td>${l.length}</td><td>${cc}</td><td><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="bar" style="width:80px;flex:none"><i style="width:${pct}%;background:var(--teal)"></i></div>${pct}%</div></td></tr>`; }).join("") : `<tr><td colspan="9" class="mute">Sin caminatas registradas.</td></tr>`;
+    return `<tr><td>${esc(w.codigo||"—")}</td><td>${esc(w.planta||"")}</td><td>${fmt(w.fecha)}</td><td>${esc(areaNom(w.area,w.planta))}${w.estado!=="Finalizada"?' <span class="pill p-En">En curso</span>':''}</td><td>${esc(w.nombre||w.lider||"")}</td><td>${esc(w.areaPertenece||"")}</td><td>${l.length}</td><td>${cc}</td><td><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="bar" style="width:80px;flex:none"><i style="width:${pct}%;background:var(--teal)"></i></div>${pct}%</div></td></tr>`; }).join("") : `<tr><td colspan="9" class="mute">Sin caminatas registradas.</td></tr>`;
 }
 
 let isOwner=false;
@@ -532,8 +550,8 @@ addEventListener("hashchange", render);
 
 const COLS=[["Código observación","codigo"],["Código caminata","codigoCaminata"],["Planta","planta"],["Fecha observación","fechaObs"],["Área","area"],["Equipo o máquina","equipo"],["Tipo","tipo"],["Criticidad","criticidad"],["Observación","observacion"],["Acción correctiva","accion"],["Responsable","responsable"],["Fecha compromiso","fechaCompromiso"],["Fecha inicio corrección","fechaInicio"],["Fecha fin corrección","fechaCierre"],["Estado","estado"],["Avance %","avance"],["Vencida","_venc"],["Comentario","comentario"],["Nombre y apellido (registró)","reportadoPor"],["Área a la que pertenece","_ap"],["Foto hallazgo","_fh"],["Foto mejora","_fm"]];
 const WCOLS=[["Código caminata","codigo"],["Planta","planta"],["Fecha de recorrido","fecha"],["Área recorrida","area"],["Área a la que pertenece","areaPertenece"],["Nombre y apellido","nombre"],["Estado","estado"],["Observaciones","_n"],["Cerradas","_c"],["% avance","_p"]];
-const fila=o=>{ const w=WALKS.find(x=>x.id===o.walkId); return {...o, codigoCaminata:o.codigoCaminata||codW(w), _ap:o.areaPertenece||(w&&w.areaPertenece)||"", _venc:vencida(o)?"Sí":"No", _fh:o.fotoH?"Sí":"No", _fm:o.fotoM?"Sí":"No", avance:+o.avance||0}; };
-const filaW=w=>{ const l=OBS.filter(x=>x.walkId===w.id); return {...w, nombre:w.nombre||w.lider||"", _n:l.length, _c:l.filter(x=>x.estado==="Cerrada").length, _p:l.length?Math.round(l.reduce((s,x)=>s+(+x.avance||0),0)/l.length):0}; };
+const fila=o=>{ const w=WALKS.find(x=>x.id===o.walkId); return {...o, area:areaNom(o.area,o.planta), codigoCaminata:o.codigoCaminata||codW(w), _ap:o.areaPertenece||(w&&w.areaPertenece)||"", _venc:vencida(o)?"Sí":"No", _fh:o.fotoH?"Sí":"No", _fm:o.fotoM?"Sí":"No", avance:+o.avance||0}; };
+const filaW=w=>{ const l=OBS.filter(x=>x.walkId===w.id); return {...w, area:areaNom(w.area,w.planta), nombre:w.nombre||w.lider||"", _n:l.length, _c:l.filter(x=>x.estado==="Cerrada").length, _p:l.length?Math.round(l.reduce((s,x)=>s+(+x.avance||0),0)/l.length):0}; };
 const byCode=(a,b)=>String(a.codigo||"").localeCompare(String(b.codigo||""));
 function descargar(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
 function exportar(obs, walks, nombre){
@@ -664,7 +682,7 @@ function fallaConexion(e){
   $("#aPing").href = CONFIG.SCRIPT_URL + (CONFIG.SCRIPT_URL.includes("?")?"&":"?") + "action=ping";
   $("#bRetry").onclick=()=>{ status("Conectando…",true); refresh(); };
 }
-const VERSION="2026-12-14g";
+const VERSION="2026-12-14h";
 function fallaConsulta(e){
   const b=$("#status"); b.hidden=false; b.classList.remove("ok","consulta");
   const u=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(CONFIG.SHEET_ID)}/gviz/tq?tqx=out:json&sheet=Observaciones`;
